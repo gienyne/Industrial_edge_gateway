@@ -34,3 +34,8 @@ gateway/bdseq.dat
 
 # --- Secrets ---
 .env
+
+# --- Local OPC UA test credentials ---
+tools/opcua_probe/config/OpcUaSecrets.hpp
+tools/opcua_probe/gateway_key.pem
+tools/opcua_connector_test/test_config.json
