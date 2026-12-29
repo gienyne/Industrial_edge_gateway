@@ -44,8 +44,28 @@ int main(){
 
    try
    {
-       connectors.push_back(std::make_unique<ESP32Connector>(config::parseEsp32Config(root)));
-       connectors.push_back(std::make_unique<OpcUaConnector>(config::parseOpcUaConfig(root)));
+       auto esp32Config = config::parseEsp32Config(root);
+
+       if (esp32Config.has_value()){
+        connectors.push_back(std::make_unique<ESP32Connector>(*esp32Config));
+       }
+       else{
+        std::cout << "[Config] ESP32 connector disabled (not configured)." << std::endl;
+       }
+
+       auto opcuaConfig = config::parseOpcUaConfig(root);
+
+       if (opcuaConfig.has_value()){
+        connectors.push_back(std::make_unique<OpcUaConnector>(*opcuaConfig));
+       }
+       else{
+        std::cout << "[Config] OPC UA connector disabled (not configured)." << std::endl;
+       }
+
+       //if no connectors are configured
+       if (connectors.empty()){
+        std::cerr << "[Config] Warning: No connectors configured. " << "Gateway will start without device data." << std::endl;
+       }
    }
    catch (const std::exception& e)
    {

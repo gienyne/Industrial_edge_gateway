@@ -46,3 +46,25 @@ target_link_libraries(gateway PRIVATE nlohmann_json::nlohmann_json
 protobuf::libprotobuf
 open62541pp::open62541pp
 )
+
+# Unit tests for the configuration loader
+enable_testing()
+
+add_executable(test_config_loader
+    tests/test_config_loader.cpp
+    src/ConfigLoader.cpp
+)
+
+target_include_directories(test_config_loader PRIVATE
+    include
+)
+
+target_link_libraries(test_config_loader PRIVATE
+    nlohmann_json::nlohmann_json
+    protobuf::libprotobuf
+)
+
+add_test(
+    NAME ConfigLoaderTests
+    COMMAND test_config_loader
+)

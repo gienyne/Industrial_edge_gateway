@@ -138,7 +138,7 @@ bool Gatewayapplication::initialize()
     runDiscoveryWindow();
 
 
-    std::cout << "GatewayApplication: " << lastKnownState_.size() << "device(s) discovered" << std::endl;
+    std::cout << "GatewayApplication: " << lastKnownState_.size() << " device(s) discovered" << std::endl;
 
     /**
      * The birth publication can be controlled independently from

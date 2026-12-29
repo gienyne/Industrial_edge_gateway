@@ -2,6 +2,7 @@
 #define CONFIGLOADER_H
 
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include "Gatewayapplication.h"
 #include "ESP32Connector.h"
@@ -13,8 +14,8 @@
  * The configuration is loaded from a JSON file and parsed into the
  * configuration structures required by the gateway and its connectors.
  * 
- * Each parsing function is responsible for one specific configuration
- * section and returns the corresponding configuration object.
+ * The gateway configuration is mandatory, while individual connector
+ * configurations are optional and may return std::nullopt when absent.
  */
 namespace config
 {
@@ -43,26 +44,26 @@ namespace config
     GatewayApplicationConfig parseGatewayConfig(const nlohmann::json& root);
 
     /**
-     * @brief Parses the ESP32 connector configuration
+     * @brief Parses the optional ESP32 connector configuration.
      * 
-     * Reads the "connectors.esp32" section of the JSON document and
-     * creates the corresponding ESP32ConnectorConfig object.
+     * Reads the "connectors.esp32" section if it exists.
+     * Returns std::nullopt if the ESP32 connector is not configured.
      * 
      * @param root Root JSON document containing the connector configuration.
-     * @return Parsed ESP32 connector configuration.
+     * @return Parsed ESP32 connector configuration, or std::nullopt if absent.
      */
-    ESP32ConnectorConfig parseEsp32Config(const nlohmann::json& root);
+    std::optional<ESP32ConnectorConfig> parseEsp32Config(const nlohmann::json& root);
 
     /**
      * @brief Parses the OPC UA connector configuration.
      * 
-     * Reads the "connectors.opcua" section of the JSON document and
-     * creates the corresponding OpcUaConnectorConfig object.
+     * Reads the "connectors.opcua" section if it exists.
+     * Returns std::nullopt if the OPC UA connector is not configured.
      * 
      * @param root Root JSON document containing the connector configuration.
-     * @return Parsed OPC UA connector configuration.
+     * @return Parsed OPC UA connector configuration, or std::nullopt if absent.
      */
-    OpcUaConnectorConfig parseOpcUaConfig(const nlohmann::json& root);
+    std::optional<OpcUaConnectorConfig> parseOpcUaConfig(const nlohmann::json& root);
 }
 
 #endif

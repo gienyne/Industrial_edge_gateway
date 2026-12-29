@@ -1,10 +1,15 @@
 #include "ConfigLoader.h"
 #include <fstream>
-#include <sstream>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace
 {
+
+    constexpr const char* DefaultCertificatePath = "certs/gateway_cert.der";
+    constexpr const char* DefaultPrivateKeyPath = "certs/gateway_key.pem";
+
     /**
      * @brief Converts a string representation into a MetricDataType.
      * 
@@ -27,6 +32,21 @@ namespace
 
 
     /**
+     * @brief Ensures that a JSON value is an object.
+     * 
+     * @param node JSON value to validate.
+     * @param context Configuration path used in error messages.
+     * @throws std::runtime_error If the value is not an object.
+     */
+    void requireObject(const nlohmann::json& node, const std::string& context)
+    {
+        if (!node.is_object()){
+            throw std::runtime_error("Expected an object in " + context);
+        }
+    }
+
+
+    /**
      * @brief Retrieves a required field from a JSON object.
      * 
      * @param node JSON object containing the requested field.
@@ -37,6 +57,8 @@ namespace
      */
     const nlohmann::json& require(const nlohmann::json& node, const char* key, const std::string& context)
     {
+        requireObject(node, context);
+
         auto it = node.find(key);
 
         if (it == node.end()){
@@ -45,7 +67,78 @@ namespace
 
         return *it;
     }
+     
+    /**
+    * @brief Reads an optional string field.
+    * 
+    * Returns the fallback value when the field is absent or null.
+    * A field with another JSON type is rejected.
+    * 
+    * @param node JSON object containing the field.
+    * @param key Name of the optional field.
+    * @param fallback Default value when the field is absent or null.
+    * @param context Configuration path used in error messages.
+    * @return Configured string or fallback value.
+    */
+    std::string optionalString(const nlohmann::json& node, const char* key, const std::string& fallback, const std::string& context)
+    {
+        requireObject(node, context);
+
+        auto it = node.find(key);
+
+        if (it == node.end() || it->is_null()){
+            return fallback;
+        }
+
+        if (!it->is_string()){
+            throw std::runtime_error("Field \"" + std::string(key) + "\" must be a string in " + context);
+        }
+
+        return it->get<std::string>();
+    }
+
+
+    /**
+     * @brief Finds an optional connector configuration block.
+     * 
+     * The complete "connectors" section and individual connector
+     * blocks may be absent. A present block must be a JSON object.
+     * 
+     * @param root Root JSON configuration.
+     * @param connectorName Name of the connector block.
+     * @return Pointer to the connector block, or nullptr if absent.
+     * @throws std::runtime_error If a present section has an invalid type.
+     */
+    const nlohmann::json* findConnectorBlock(const nlohmann::json& root, const char* connectorName)
+    {
+        requireObject(root, "root");
+
+        auto connectorsIt = root.find("connectors");
+
+        if (connectorsIt == root.end() || connectorsIt->is_null()){
+            return nullptr;
+        }
+
+        if (!connectorsIt->is_object()){
+            throw std::runtime_error("Field \"connectors\" must be an object in root");
+        }
+
+        auto connectorIt = connectorsIt->find(connectorName);
+
+        if (connectorIt == connectorsIt->end() || connectorIt->is_null()){
+            return nullptr;
+        }
+
+        if (!connectorIt->is_object()){
+            throw std::runtime_error("Connector \"" + std::string(connectorName) + "\" must be an object in connectors");
+        }
+
+        return &(*connectorIt);
+    }
+
 }
+
+
 
 namespace config
 {
@@ -72,6 +165,8 @@ namespace config
 
     GatewayApplicationConfig parseGatewayConfig(const nlohmann::json& root)
     {
+        requireObject(root, "root");
+
         const auto& gw = require(root, "gateway", "root");
         const auto& mqtt = require(gw, "mqtt", "gateway");
         const auto& sparkplug = require(gw, "sparkplug", "gateway");
@@ -92,46 +187,66 @@ namespace config
         return config;
     }
 
-    ESP32ConnectorConfig parseEsp32Config(const nlohmann::json& root)
+    std::optional<ESP32ConnectorConfig> parseEsp32Config(const nlohmann::json& root)
     {
-        const auto& connectors = require(root, "connectors", "root");
-        const auto& esp32 = require(connectors, "esp32", "connectors");
+        const auto* esp32 = findConnectorBlock(root, "esp32");
+
+        if (esp32 == nullptr){
+            return std::nullopt;
+        }
 
         ESP32ConnectorConfig config;
-        config.deviceId      = require(esp32, "deviceId", "connectors.esp32").get<std::string>();
-        config.brokerAddress = require(esp32, "brokerAddress", "connectors.esp32").get<std::string>();
-        config.topicFilter   = require(esp32, "topicFilter", "connectors.esp32").get<std::string>();
+        config.deviceId      = require(*esp32, "deviceId", "connectors.esp32").get<std::string>();
+        config.brokerAddress = require(*esp32, "brokerAddress", "connectors.esp32").get<std::string>();
+        config.topicFilter   = require(*esp32, "topicFilter", "connectors.esp32").get<std::string>();
 
         return config;
     }
 
-    OpcUaConnectorConfig parseOpcUaConfig(const nlohmann::json& root)
+    std::optional<OpcUaConnectorConfig> parseOpcUaConfig(const nlohmann::json& root)
     {
-        const auto& connectors = require(root, "connectors", "root");
-        const auto& opcua = require(connectors, "opcua", "connectors");
-        const auto& sourcesJson = require(opcua, "sources", "connectors.opcua");
+        const auto* opcua = findConnectorBlock(root, "opcua");
+
+        if (opcua == nullptr){
+            return std::nullopt;
+        }
+
+        const auto& sourcesJson = require(*opcua, "sources", "connectors.opcua");
+
+        if (!sourcesJson.is_array()){
+            throw std::runtime_error("Field \"sources\" must be an array in connectors.opcua");
+        }
 
         OpcUaConnectorConfig config;
 
         for (const auto& sourceJson : sourcesJson)
         {
+            requireObject(sourceJson, "connectors.opcua.sources[]");
+
             OpcUaSourceConfig source;
             source.endpoint        = require(sourceJson, "endpoint", "connectors.opcua.sources[]").get<std::string>();
             source.deviceId        = require(sourceJson, "deviceId", "connectors.opcua.sources[]").get<std::string>();
-            source.securityMode    = sourceJson.value("securityMode", std::string("SignAndEncrypt"));
-            source.username        = require(sourceJson, "username", "connectors.opcua.sources[]").get<std::string>();
-            source.password        = require(sourceJson, "password", "connectors.opcua.sources[]").get<std::string>();
-            source.certificatePath = require(sourceJson, "certificatePath", "connectors.opcua.sources[]").get<std::string>();
-            source.privateKeyPath  = require(sourceJson, "privateKeyPath", "connectors.opcua.sources[]").get<std::string>();
+            source.securityMode = optionalString(sourceJson, "securityMode", "SignAndEncrypt", "connectors.opcua.sources[]");
+            source.username = optionalString(sourceJson, "username", "", "connectors.opcua.sources[]");
+            source.password = optionalString(sourceJson, "password", "", "connectors.opcua.sources[]");
+            source.certificatePath = optionalString(sourceJson, "certificatePath", DefaultCertificatePath, "connectors.opcua.sources[]");
+            source.privateKeyPath = optionalString(sourceJson, "privateKeyPath", DefaultPrivateKeyPath, "connectors.opcua.sources[]");
 
             const auto& metricsJson = require(sourceJson, "metrics", "connectors.opcua.sources[]");
             
+            if (!metricsJson.is_array())
+            {
+                throw std::runtime_error("Field \"metrics\" must be an array in connectors.opcua.sources[]");
+            }
+
             for (const auto& metricJson : metricsJson)
             {
+                requireObject(metricJson, "connectors.opcua.sources[].metrics[]");
+
                 OpcUaMetricConfig metric;
                 metric.nodeId     = require(metricJson, "nodeId", "connectors.opcua.sources[].metrics[]").get<std::string>();
                 metric.metricName = require(metricJson, "metricName", "connectors.opcua.sources[].metrics[]").get<std::string>();
-                metric.unit       = require(metricJson, "unit", "connectors.opcua.sources[].metrics[]").get<std::string>();
+                metric.unit = optionalString(metricJson, "unit", "", "connectors.opcua.sources[].metrics[]");
 
                 std::string dataTypeStr = require(metricJson, "dataType", "connectors.opcua.sources[].metrics[]").get<std::string>();
                 metric.dataType = parseDataType(dataTypeStr, "connectors.opcua.sources[].metrics[" + metric.metricName + "]");
