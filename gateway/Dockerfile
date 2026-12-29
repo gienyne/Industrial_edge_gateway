@@ -35,6 +35,7 @@ COPY CMakeLists.txt .
 COPY src ./src
 COPY include ./include
 COPY proto ./proto
+COPY tests ./tests
 
 
 # Configure and compile the Gateway.
@@ -47,6 +48,9 @@ RUN cmake -B build -S . \
 FROM ubuntu:22.04
 
 WORKDIR /src
+
+# Create the configuration directory for the mounted config file.
+RUN mkdir -p /src/config
 
 # Copy only the compiled Gateway from the build stage.
 COPY --from=builder /src/build/gateway /src/build/gateway

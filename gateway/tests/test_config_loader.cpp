@@ -1,0 +1,204 @@
+
+#include "ConfigLoader.h"
+
+#include <functional>
+#include <exception>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+namespace
+{
+    int testsPassed = 0;
+    int testsFailed = 0;
+
+    void check(bool condition, const std::string& testName)
+    {
+        if (condition)
+        {
+            ++testsPassed;
+            std::cout << "[PASS] " << testName << '\n';
+        }
+        else
+        {
+            ++testsFailed;
+            std::cerr << "[FAIL] " << testName << '\n';
+        }
+    }
+
+    bool throwsWithMessage(
+        const std::function<void()>& operation,
+        const std::string& expectedMessage)
+    {
+        try
+        {
+            operation();
+        }
+        catch (const std::exception& e)
+        {
+            return std::string(e.what()).find(expectedMessage) != std::string::npos;
+        }
+
+        return false;
+    }
+
+    nlohmann::json gatewayRoot()
+    {
+        return nlohmann::json{
+            {"gateway", {
+                {"mqtt", {
+                    {"brokerAddress", "tcp://localhost:1883"},
+                    {"clientId", "test-gateway"}
+                }},
+                {"sparkplug", {
+                    {"namespaceId", "spBv1.0"},
+                    {"groupId", "TestGroup"},
+                    {"edgeNodeId", "TestGateway"}
+                }}
+            }}
+        };
+    }
+
+    void testEsp32Configured()
+    {
+        auto root = gatewayRoot();
+
+        root["connectors"]["esp32"] = {
+            {"deviceId", "esp32-test"},
+            {"brokerAddress", "tcp://localhost:1883"},
+            {"topicFilter", "raw/+"}
+        };
+
+        const auto result = config::parseEsp32Config(root);
+
+        check(result.has_value(), "ESP32 configuration is parsed");
+        check(result.has_value() && result->deviceId == "esp32-test", "ESP32 deviceId is read correctly");
+    }
+
+    void testEsp32Absent()
+    {
+        auto root = gatewayRoot();
+
+        const auto result = config::parseEsp32Config(root);
+
+        check(!result.has_value(), "Missing ESP32 configuration is optional");
+    }
+
+    void testOpcUaAbsent()
+    {
+        auto root = gatewayRoot();
+
+        const auto result = config::parseOpcUaConfig(root);
+
+        check(!result.has_value(), "Missing OPC UA configuration is optional");
+    }
+
+    void testEmptyConnectors()
+    {
+        auto root = gatewayRoot();
+        root["connectors"] = nlohmann::json::object();
+
+        const auto esp32 = config::parseEsp32Config(root);
+        const auto opcua = config::parseOpcUaConfig(root);
+
+        check(!esp32.has_value() && !opcua.has_value(), "Empty connectors object is accepted");
+    }
+
+    void testConnectorsSectionAbsent()
+    {
+        auto root = gatewayRoot();
+
+        const auto esp32 = config::parseEsp32Config(root);
+        const auto opcua = config::parseOpcUaConfig(root);
+
+        check(!esp32.has_value() && !opcua.has_value(), "Missing connectors section is accepted");
+    }
+
+    void testOpcUaConfigured()
+    {
+        auto root = gatewayRoot();
+
+        root["connectors"]["opcua"] = {
+            {"sources", nlohmann::json::array({
+                {
+                    {"endpoint", "opc.tcp://localhost:4840"},
+                    {"deviceId", "test-device"},
+                    {"metrics", nlohmann::json::array({
+                        {
+                            {"nodeId", "ns=2;s=Temperature"},
+                            {"metricName", "Temperature"},
+                            {"dataType", "Double"}
+                        }
+                    })}
+                }
+            })}
+        };
+
+        const auto result = config::parseOpcUaConfig(root);
+
+        check(result.has_value(), "OPC UA configuration is parsed");
+
+        check(result.has_value() && result->sources.size() == 1, "OPC UA source is read correctly");
+
+        if (result.has_value() && !result->sources.empty())
+        {
+            const auto& source = result->sources.front();
+
+            check(source.deviceId == "test-device", "OPC UA deviceId is read correctly");
+
+            check(source.securityMode == "SignAndEncrypt", "Default OPC UA securityMode is applied");
+
+            check(source.metrics.size() == 1, "OPC UA metric is read correctly");
+
+            if (!source.metrics.empty())
+            {
+                check(source.metrics.front().unit.empty(), "Missing metric unit uses an empty default");
+            }
+        }
+    }
+
+    void testMissingRequiredField()
+    {
+        auto root = gatewayRoot();
+
+        root["connectors"]["esp32"] = {
+            {"brokerAddress", "tcp://localhost:1883"},
+            {"topicFilter", "raw/+"}
+        };
+
+        check(throwsWithMessage([&root]() {config::parseEsp32Config(root);},"deviceId"), "Missing required ESP32 field produces an error");
+    }
+
+    void testInvalidMetricsType()
+    {
+        auto root = gatewayRoot();
+
+        root["connectors"]["opcua"] = {
+            {"sources", nlohmann::json::array({
+                {
+                    {"endpoint", "opc.tcp://localhost:4840"},
+                    {"deviceId", "test-device"},
+                    {"metrics", "not-an-array"}
+                }
+            })}
+        };
+
+        check(throwsWithMessage([&root]() {config::parseOpcUaConfig(root);}, "metrics"), "Invalid OPC UA metrics type produces an error");
+    }
+}
+
+int main()
+{
+    testEsp32Configured();
+    testEsp32Absent();
+    testOpcUaAbsent();
+    testEmptyConnectors();
+    testConnectorsSectionAbsent();
+    testOpcUaConfigured();
+    testMissingRequiredField();
+    testInvalidMetricsType();
+
+    std::cout << "\nTest results: " << testsPassed << " passed, " << testsFailed << " failed.\n";
+
+    return testsFailed == 0 ? 0 : 1;
+}
