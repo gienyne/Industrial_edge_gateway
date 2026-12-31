@@ -1,4 +1,6 @@
 #include "ConfigLoader.h"
+#include "MqttMapping.h"
+#include <vector>
 #include <fstream>
 #include <stdexcept>
 #include <string>
@@ -12,11 +14,11 @@ namespace
 
     /**
      * @brief Converts a string representation into a MetricDataType.
-     * 
+     *
      * @param value Data type name read from the JSON configuration.
      * @param context Configuration path used to provide a meaningful error message.
      * @return The corresponding MetricDataType.
-     * 
+     *
      * @throws std::runtime_error If the data type is unknown.
      */
     MetricDataType parseDataType(const std::string& value, const std::string& context)
@@ -33,7 +35,7 @@ namespace
 
     /**
      * @brief Ensures that a JSON value is an object.
-     * 
+     *
      * @param node JSON value to validate.
      * @param context Configuration path used in error messages.
      * @throws std::runtime_error If the value is not an object.
@@ -48,7 +50,7 @@ namespace
 
     /**
      * @brief Retrieves a required field from a JSON object.
-     * 
+     *
      * @param node JSON object containing the requested field.
      * @param key Name of the required field.
      * @param context Configuration path used to provide a meaningful error message.
@@ -67,13 +69,13 @@ namespace
 
         return *it;
     }
-     
+
     /**
     * @brief Reads an optional string field.
-    * 
+    *
     * Returns the fallback value when the field is absent or null.
     * A field with another JSON type is rejected.
-    * 
+    *
     * @param node JSON object containing the field.
     * @param key Name of the optional field.
     * @param fallback Default value when the field is absent or null.
@@ -98,12 +100,84 @@ namespace
     }
 
 
+    std::vector<MqttMetricRule> parseMqttMetrics(const nlohmann::json& esp32)
+    {
+        const std::string context = "connectors.esp32.metrics";
+
+        const auto& metricsJson = require(esp32, "metrics", "connectors.esp32");
+
+        if (!metricsJson.is_array()){
+            throw std::runtime_error("Field \"metrics\" must be an array in " + context);
+        }
+
+        std::vector<MqttMetricRule> rules;
+
+        for (const auto& metricJson : metricsJson){
+
+            requireObject(metricJson, context + "[]");
+
+            MqttMetricRule rule;
+
+            // Read the JSON array path. Empty means root-level field.
+            std::string arrayPath = optionalString(metricJson, "arrayPath", "", context);
+            rule.arrayPath = nlohmann::json::json_pointer(arrayPath);
+
+            // Read the field containing the measurement.
+            std::string field = require(metricJson, "field", context).get<std::string>();
+            rule.field = nlohmann::json::json_pointer(field);
+
+            // Read matching conditions.
+            auto matchIt = metricJson.find("match");
+
+            if (matchIt != metricJson.end()){
+
+                if (!matchIt->is_object()){
+                    throw std::runtime_error("Field \"match\" must be an object in " + context);
+                }
+
+                for (const auto& [key, value] : matchIt->items()){
+
+                    if (!value.is_string()){
+                        throw std::runtime_error("Match values must be strings in " + context);
+                    }
+
+                    rule.match[key] = value.get<std::string>();
+
+                }
+
+            }
+
+            if (!rule.arrayPath.empty() && rule.match.empty()){
+                throw std::runtime_error("Array mapping requires at least one match condition in " + context);
+            }
+
+            // Read resulting metric properties.
+            rule.metricName = require(metricJson, "metricName", context).get<std::string>();
+
+            if (rule.metricName.empty()){
+                throw std::runtime_error("metricName must not be empty in " + context);
+            }
+
+            std::string dataType = require(metricJson, "dataType", context).get<std::string>();
+
+            rule.dataType = parseDataType(dataType, context);
+
+            rule.unit = optionalString(metricJson, "unit", "", context);
+
+            rules.push_back(std::move(rule));
+
+        }
+
+        return rules;
+
+    }
+
     /**
      * @brief Finds an optional connector configuration block.
-     * 
+     *
      * The complete "connectors" section and individual connector
      * blocks may be absent. A present block must be a JSON object.
-     * 
+     *
      * @param root Root JSON configuration.
      * @param connectorName Name of the connector block.
      * @return Pointer to the connector block, or nullptr if absent.
@@ -200,6 +274,8 @@ namespace config
         config.brokerAddress = require(*esp32, "brokerAddress", "connectors.esp32").get<std::string>();
         config.topicFilter   = require(*esp32, "topicFilter", "connectors.esp32").get<std::string>();
 
+        config.metrics = parseMqttMetrics(*esp32);
+
         return config;
     }
 
@@ -233,7 +309,7 @@ namespace config
             source.privateKeyPath = optionalString(sourceJson, "privateKeyPath", DefaultPrivateKeyPath, "connectors.opcua.sources[]");
 
             const auto& metricsJson = require(sourceJson, "metrics", "connectors.opcua.sources[]");
-            
+
             if (!metricsJson.is_array())
             {
                 throw std::runtime_error("Field \"metrics\" must be an array in connectors.opcua.sources[]");

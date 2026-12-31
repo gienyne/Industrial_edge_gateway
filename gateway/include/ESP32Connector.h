@@ -8,6 +8,8 @@
 #include <mutex>
 #include <mqtt/async_client.h>
 #include "IConnector.h"
+#include "MqttMapping.h"
+#include <vector>
 
 /**
  * @brief Configuration for the ESP32 MQTT connector
@@ -16,6 +18,8 @@ struct ESP32ConnectorConfig{
     std::string deviceId;
     std::string brokerAddress;
     std::string topicFilter;
+
+    std::vector<MqttMetricRule> metrics;
 };
 
 

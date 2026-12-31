@@ -16,6 +16,7 @@ src/main.cpp
 src/ESP32Connector.cpp
 src/OpcUaConnector.cpp
 src/ConfigLoader.cpp
+src/MqttMapping.cpp
 src/SparkplugEncoder.cpp
 src/Gatewayapplication.cpp
 src/Mqttpublisher.cpp
@@ -53,6 +54,7 @@ enable_testing()
 add_executable(test_config_loader
     tests/test_config_loader.cpp
     src/ConfigLoader.cpp
+    src/MqttMapping.cpp
 )
 
 target_include_directories(test_config_loader PRIVATE
@@ -67,4 +69,24 @@ target_link_libraries(test_config_loader PRIVATE
 add_test(
     NAME ConfigLoaderTests
     COMMAND test_config_loader
+)
+
+
+# Unit tests for MQTT mapping
+add_executable(test_mqtt_mapping
+    tests/test_mqtt_mapping.cpp
+    src/MqttMapping.cpp
+)
+
+target_include_directories(test_mqtt_mapping PRIVATE
+    include
+)
+
+target_link_libraries(test_mqtt_mapping PRIVATE
+    nlohmann_json::nlohmann_json
+)
+
+add_test(
+    NAME MqttMappingTests
+    COMMAND test_mqtt_mapping
 )
