@@ -303,6 +303,7 @@ namespace config
             source.endpoint        = require(sourceJson, "endpoint", "connectors.opcua.sources[]").get<std::string>();
             source.deviceId        = require(sourceJson, "deviceId", "connectors.opcua.sources[]").get<std::string>();
             source.securityMode = optionalString(sourceJson, "securityMode", "SignAndEncrypt", "connectors.opcua.sources[]");
+            source.securityPolicy = optionalString(sourceJson, "securityPolicy", "Auto", "connectors.opcua.sources[]");
             source.username = optionalString(sourceJson, "username", "", "connectors.opcua.sources[]");
             source.password = optionalString(sourceJson, "password", "", "connectors.opcua.sources[]");
             source.certificatePath = optionalString(sourceJson, "certificatePath", DefaultCertificatePath, "connectors.opcua.sources[]");
