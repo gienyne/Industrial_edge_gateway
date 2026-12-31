@@ -1,4 +1,5 @@
 #include "ESP32Connector.h"
+#include "MqttMapping.h"
 #include "TimeUtils.h"
 #include <nlohmann/json.hpp>
 #include <iostream>
@@ -166,6 +167,13 @@ std::vector<DeviceData> ESP32Connector::collectData()
             DeviceData transportLivenessOnly{deviceId, {}, nowMillis()};
             result.push_back(transportLivenessOnly);
         }
+        catch(const std::exception& exc){
+
+            std::cerr << "ESP32Connector: failed to map payload from device '" << deviceId << "': " << exc.what() << std::endl;
+
+            DeviceData transportLivenessOnly{deviceId, {}, nowMillis()};
+            result.push_back(transportLivenessOnly);
+        }
         
     }
 
@@ -178,77 +186,14 @@ DeviceData ESP32Connector::parsePayload(const std::string& deviceId, const std::
     DeviceData data;
     data.deviceId = deviceId;
 
-    // json::parse() may throw json::exception when the payload is malformed.
-    // The exception is intentionally handled by collectData(), which decides
-    // how a malformed message should affect the Gateway.
+    // Parse the incoming MQTT payload.
     json doc = json::parse(payload);
 
-
-    // Keep the ESP32 uptime as a diagnostic metric.
-    // A sudden decrease in this value indicates that the device likely rebooted.
-    // millis() represents elapsed time since the ESP32 booted.
-    unsigned long long uptimeMillis = doc.value("timestamp", 0ULL);
-    data.metrics.push_back(Metric{
-        "uptimeMs", MetricDataType::Integer, static_cast<int>(uptimeMillis), "ms", nowMillis()
-    });
-
-
-    // The ESP32 timestamp represents time since boot rather than Unix epoch time.
-    // The Gateway therefore assigns its own current wall-clock timestamp to DeviceData.
+    // Assign the Gateway's current timestamp.
     data.timestamp = nowMillis();
 
-   /**
-    * A valid JSON payload may not contain any readings.
-    * In that case, only the uptime metric is added.
-    * he Gateway uses it to update the device's known state.
-    */
-    if(doc.contains("readings") && doc["readings"].is_array()){
-
-        for(const auto& reading : doc["readings"]){
-            std::string type = reading.value("type", "");
-
-            if(type == "DHT11"){
-            data.metrics.push_back(Metric{
-                "temperature", MetricDataType::Double,
-                reading.value("temperature", 0.0), "C",
-                nowMillis()
-            });
-
-            data.metrics.push_back(Metric{
-                "humidity", MetricDataType::Double,
-                reading.value("humidity", 0.0), "%",
-                nowMillis()
-            });
-        }
-
-        else if(type == "SHOCK"){
-            data.metrics.push_back(Metric{
-                "shockDetected", MetricDataType::Boolean,
-                reading.value("detected", false), "",
-                nowMillis()
-            });
-        }
-
-        else if(type == "LIGHT")
-        {
-            data.metrics.push_back(Metric{
-                "lightIntensity", MetricDataType::Integer,
-                reading.value("intensity", 0), "",
-                nowMillis()
-            });
-        }
-
-        else if(type == "BUTTON")
-        {
-            data.metrics.push_back({
-                "buttonPressed", MetricDataType::Boolean,
-                reading.value("pressed", false), "",
-                nowMillis()
-            });
-        }
-    }
-
-}
+    // Apply the configured mapping rules to extract metrics.
+    data.metrics = applyMapping(doc, config_.metrics, data.timestamp);
 
     return data;
 }

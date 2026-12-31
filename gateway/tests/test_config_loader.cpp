@@ -61,18 +61,54 @@ namespace
 
     void testEsp32Configured()
     {
-        auto root = gatewayRoot();
-
-        root["connectors"]["esp32"] = {
-            {"deviceId", "esp32-test"},
-            {"brokerAddress", "tcp://localhost:1883"},
-            {"topicFilter", "raw/+"}
+        nlohmann::json root = {
+            {"connectors", {
+                {"esp32", {
+                    {"deviceId", "esp32-test"},
+                    {"brokerAddress", "tcp://localhost:1883"},
+                    {"topicFilter", "raw/+"},
+                    {"metrics", nlohmann::json::array({
+                        {
+                            {"arrayPath", "/readings"},
+                            {"match", {
+                                {"type", "DHT11"}
+                            }},
+                            {"field", "/temperature"},
+                            {"metricName", "temperature"},
+                            {"dataType", "Double"},
+                            {"unit", "C"}
+                        }
+                    })}
+                }}
+            }}
         };
 
         const auto result = config::parseEsp32Config(root);
 
         check(result.has_value(), "ESP32 configuration is parsed");
-        check(result.has_value() && result->deviceId == "esp32-test", "ESP32 deviceId is read correctly");
+
+        check(result.has_value() && result->deviceId == "esp32-test","ESP32 device ID is correct");
+
+        check(result.has_value() && result->metrics.size() == 1, "One MQTT mapping rule is loaded");
+
+        if (result.has_value() && result->metrics.size() == 1){
+
+            const auto& rule = result->metrics[0];
+
+            check(rule.arrayPath == nlohmann::json::json_pointer("/readings"), "MQTT mapping array path is correct");
+
+            check(rule.match.at("type") == "DHT11","MQTT mapping match condition is correct");
+
+            check(rule.field == nlohmann::json::json_pointer("/temperature"),"MQTT mapping field is correct");
+
+            check(rule.metricName == "temperature","MQTT mapping metric name is correct");
+
+            check(rule.dataType == MetricDataType::Double,"MQTT mapping data type is correct");
+
+            check(rule.unit == "C","MQTT mapping unit is correct");
+
+        }
+
     }
 
     void testEsp32Absent()
