@@ -1,4 +1,5 @@
-#include "OpcUaConnector.h"
+﻿#include "OpcUaConnector.h"
+#include <algorithm>
 #include "TimeUtils.h"
 #include <fstream>
 #include <chrono>
@@ -45,6 +46,79 @@ namespace
         }
 
         throw std::runtime_error("Unsupported OPC UA security mode: " + mode);
+    }
+
+
+    OpcUaSecurityPolicy parseSecurityPolicy(const std::string& policy)
+    {
+        if (policy.empty() || policy == "Auto") {
+            return OpcUaSecurityPolicy::Auto;
+        }
+
+        if (policy == "None") {
+            return OpcUaSecurityPolicy::None;
+        }
+
+        if (policy == "Basic256") {
+            return OpcUaSecurityPolicy::Basic256;
+        }
+
+        if (policy == "Basic256Sha256") {
+            return OpcUaSecurityPolicy::Basic256Sha256;
+        }
+
+        throw std::runtime_error("Unsupported OPC UA security policy: " + policy);
+
+    }
+
+
+    const char* toSecurityPolicyUri(OpcUaSecurityPolicy policy)
+    {
+        switch (policy){
+
+            case OpcUaSecurityPolicy::Auto:
+               return "";
+
+            case OpcUaSecurityPolicy::None:
+               return "http://opcfoundation.org/UA/SecurityPolicy#None";
+
+            case OpcUaSecurityPolicy::Basic256:
+               return "http://opcfoundation.org/UA/SecurityPolicy#Basic256";
+
+            case OpcUaSecurityPolicy::Basic256Sha256:
+               return "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256";
+
+        }
+
+        throw std::runtime_error("Invalid OPC UA security policy");
+
+    }
+
+
+    bool hasSecurityPolicy(const UA_ClientConfig* rawConfig,const std::string& targetUri)
+    {
+        if (rawConfig == nullptr) {
+            return false;
+        }
+
+        for (size_t i = 0; i < rawConfig->securityPoliciesSize; ++i) {
+
+            const UA_String& policyUri = rawConfig->securityPolicies[i].policyUri;
+
+            if (policyUri.data == nullptr) {
+                continue;
+            }
+
+            if (policyUri.length == targetUri.size() && std::equal(
+                targetUri.begin(),
+                targetUri.end(),
+                reinterpret_cast<const char*>(policyUri.data))) {
+                    return true;
+                }
+        }
+
+        return false;
+
     }
 
     // Minimum delay between two consecutive reconnection attempts.
@@ -127,14 +201,58 @@ bool OpcUaConnector::connectSource(Source& source)
         for(size_t i = 0; i < rawConfig->securityPoliciesSize; ++i){
 
             const UA_String& policyUri = rawConfig->securityPolicies[i].policyUri;
+
+            if (policyUri.data == nullptr) {
+                continue;
+            }
+
             std::string uri(reinterpret_cast<const char*>(policyUri.data), policyUri.length);
 
             std::cout << "  - " << uri << std::endl;
+
         }
 
-        clientConfig.setSecurityMode(parseSecurityMode(source.config.securityMode));
+        const auto mode = parseSecurityMode(source.config.securityMode);
+        const auto policy = parseSecurityPolicy(source.config.securityPolicy);
+
+        clientConfig.setSecurityMode(mode);
+
+        if (policy != OpcUaSecurityPolicy::Auto) {
+
+            const std::string policyUri = toSecurityPolicyUri(policy);
+
+            // Check whether the selected policy is compatible with the security mode.
+            if (policy == OpcUaSecurityPolicy::None && mode != opcua::MessageSecurityMode::None) {
+                throw std::runtime_error("SecurityPolicy None requires SecurityMode None");
+            }
+
+            if (policy != OpcUaSecurityPolicy::None && mode == opcua::MessageSecurityMode::None) {
+                throw std::runtime_error("Basic256 and Basic256Sha256 require Sign or SignAndEncrypt");
+            }
+
+            // Check whether the policy is available in the current open62541 build.
+            if (!hasSecurityPolicy(rawConfig, policyUri)) {
+                throw std::runtime_error("Requested OPC UA security policy is not available in this open62541 build: " + policyUri);
+            }
+
+            // Set the selected policy in the native open62541 client configuration.
+            UA_String nativePolicyUri = UA_STRING_ALLOC(policyUri.c_str());
+
+            if (nativePolicyUri.data == nullptr || nativePolicyUri.length != policyUri.size()) {
+
+                UA_String_clear(&nativePolicyUri);
+                throw std::runtime_error("Failed to allocate OPC UA SecurityPolicy URI");
+
+            }
+
+            UA_String_clear(&rawConfig->securityPolicyUri);
+            rawConfig->securityPolicyUri = nativePolicyUri;
+
+        }
 
         std::cout << "[OPC-UA] Security mode for " << source.config.deviceId << ": " << source.config.securityMode << std::endl;
+
+        std::cout << "[OPC-UA] Security policy for " << source.config.deviceId << ": " << source.config.securityPolicy << std::endl;
 
         UA_String_clear(&rawConfig->clientDescription.applicationUri);
 

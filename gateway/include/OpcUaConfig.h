@@ -28,6 +28,16 @@ struct OpcUaMetricConfig {
 
 
 /**
+ * @brief Security policies supported by the OPC UA connector.
+ */
+enum class OpcUaSecurityPolicy {
+    Auto,
+    None,
+    Basic256,
+    Basic256Sha256
+};
+
+/**
  * @brief Configuration for a single OPC UA data source.
  *
  * Contains the connection parameters and the list of metrics
@@ -42,6 +52,8 @@ struct OpcUaSourceConfig {
     std::string deviceId;
 
     std::string securityMode = "SignAndEncrypt";
+
+    std::string securityPolicy = "Auto";
 
     // Username used for OPC UA authentication.
     std::string username;

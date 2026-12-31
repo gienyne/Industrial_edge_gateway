@@ -1,4 +1,4 @@
-
+﻿
 #include "ConfigLoader.h"
 
 #include <functional>
@@ -184,6 +184,8 @@ namespace
 
             check(source.securityMode == "SignAndEncrypt", "Default OPC UA securityMode is applied");
 
+            check(source.securityPolicy == "Auto", "Default OPC UA securityPolicy is Auto");
+
             check(source.metrics.size() == 1, "OPC UA metric is read correctly");
 
             if (!source.metrics.empty())
@@ -191,6 +193,39 @@ namespace
                 check(source.metrics.front().unit.empty(), "Missing metric unit uses an empty default");
             }
         }
+    }
+
+
+    void testOpcUaExplicitSecurityPolicy()
+    {
+        auto root = gatewayRoot();
+
+        root["connectors"]["opcua"] = {
+            {"sources", nlohmann::json::array({
+                {
+                    {"endpoint", "opc.tcp://localhost:4840"},
+                    {"deviceId", "test-device"},
+                    {"securityMode", "Sign"},
+                    {"securityPolicy", "Basic256Sha256"},
+                    {"metrics", nlohmann::json::array()}
+                }
+            })}
+        };
+
+        const auto result = config::parseOpcUaConfig(root);
+
+        check(result.has_value(), "OPC UA explicit security policy configuration is parsed");
+
+        if (result.has_value() && !result->sources.empty()){
+
+            const auto& source = result->sources.front();
+
+            check(source.securityMode == "Sign", "Explicit OPC UA securityMode is loaded");
+
+            check(source.securityPolicy == "Basic256Sha256","Explicit OPC UA securityPolicy is loaded");
+
+        }
+
     }
 
     void testMissingRequiredField()
@@ -231,6 +266,7 @@ int main()
     testEmptyConnectors();
     testConnectorsSectionAbsent();
     testOpcUaConfigured();
+    testOpcUaExplicitSecurityPolicy();
     testMissingRequiredField();
     testInvalidMetricsType();
 
