@@ -37,6 +37,17 @@ enum class OpcUaSecurityPolicy {
     Basic256Sha256
 };
 
+
+/**
+ * @brief Authentication methods supported by the OPC UA connector.
+ */
+enum class OpcUaAuthentication {
+    Auto,
+    Anonymous,
+    Username
+};
+
+
 /**
  * @brief Configuration for a single OPC UA data source.
  *
@@ -54,6 +65,8 @@ struct OpcUaSourceConfig {
     std::string securityMode = "SignAndEncrypt";
 
     std::string securityPolicy = "Auto";
+
+    std::string authentication = "Auto";
 
     // Username used for OPC UA authentication.
     std::string username;

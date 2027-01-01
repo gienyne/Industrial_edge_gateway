@@ -186,6 +186,8 @@ namespace
 
             check(source.securityPolicy == "Auto", "Default OPC UA securityPolicy is Auto");
 
+            check(source.authentication == "Auto", "Default OPC UA authentication is Auto");
+
             check(source.metrics.size() == 1, "OPC UA metric is read correctly");
 
             if (!source.metrics.empty())
@@ -228,6 +230,72 @@ namespace
 
     }
 
+
+    void testOpcUaExplicitAuthentication()
+    {
+        auto root = gatewayRoot();
+
+        root["connectors"]["opcua"] = {
+            {"sources", nlohmann::json::array({
+                {
+                    {"endpoint", "opc.tcp://localhost:4840"},
+                    {"deviceId", "anonymous-device"},
+                    {"authentication", "Anonymous"},
+                    {"metrics", nlohmann::json::array()}
+                },
+
+                {
+                    {"endpoint", "opc.tcp://localhost:4841"},
+                    {"deviceId", "username-device"},
+                    {"authentication", "Username"},
+                    {"username", "test-user"},
+                    {"password", "test-password"},
+                    {"metrics", nlohmann::json::array()}
+                }
+
+            })}
+
+        };
+
+        const auto result = config::parseOpcUaConfig(root);
+
+        check(result.has_value(), "Explicit OPC UA authentication configuration is parsed");
+
+        if (result.has_value() && result->sources.size() == 2){
+
+            check(result->sources[0].authentication == "Anonymous","Explicit Anonymous authentication is loaded");
+
+            check(result->sources[1].authentication == "Username", "Explicit Username authentication is loaded");
+
+            check(result->sources[1].username == "test-user","OPC UA username is loaded");
+
+            check(result->sources[1].password == "test-password", "OPC UA password is loaded");
+
+        }
+
+    }
+
+    void testOpcUaInvalidAuthentication()
+    {
+        auto root = gatewayRoot();
+
+        root["connectors"]["opcua"] = {
+            {"sources", nlohmann::json::array({
+                {
+                    {"endpoint", "opc.tcp://localhost:4840"},
+                    {"deviceId", "test-device"},
+                    {"authentication", "InvalidMethod"},
+                    {"metrics", nlohmann::json::array()}
+                }
+
+            })}
+
+        };
+
+        check(throwsWithMessage([&root]() { config::parseOpcUaConfig(root); }, "Unknown OPC UA authentication method"), "Unknown OPC UA authentication method produces an error");
+
+    }
+
     void testMissingRequiredField()
     {
         auto root = gatewayRoot();
@@ -267,6 +335,8 @@ int main()
     testConnectorsSectionAbsent();
     testOpcUaConfigured();
     testOpcUaExplicitSecurityPolicy();
+    testOpcUaExplicitAuthentication();
+    testOpcUaInvalidAuthentication();
     testMissingRequiredField();
     testInvalidMetricsType();
 

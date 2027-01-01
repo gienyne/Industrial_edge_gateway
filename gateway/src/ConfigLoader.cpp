@@ -100,6 +100,17 @@ namespace
     }
 
 
+    void validateAuthentication(const std::string& value)
+    {
+        if(value != "Auto" &&
+           value != "Anonymous" &&
+           value != "Username")
+        {
+            throw std::runtime_error("Unknown OPC UA authentication method: " + value);
+        }
+    }
+
+
     std::vector<MqttMetricRule> parseMqttMetrics(const nlohmann::json& esp32)
     {
         const std::string context = "connectors.esp32.metrics";
@@ -304,6 +315,8 @@ namespace config
             source.deviceId        = require(sourceJson, "deviceId", "connectors.opcua.sources[]").get<std::string>();
             source.securityMode = optionalString(sourceJson, "securityMode", "SignAndEncrypt", "connectors.opcua.sources[]");
             source.securityPolicy = optionalString(sourceJson, "securityPolicy", "Auto", "connectors.opcua.sources[]");
+            source.authentication = optionalString(sourceJson, "authentication", "Auto", "connectors.opcua.sources[]");
+            validateAuthentication(source.authentication);
             source.username = optionalString(sourceJson, "username", "", "connectors.opcua.sources[]");
             source.password = optionalString(sourceJson, "password", "", "connectors.opcua.sources[]");
             source.certificatePath = optionalString(sourceJson, "certificatePath", DefaultCertificatePath, "connectors.opcua.sources[]");
