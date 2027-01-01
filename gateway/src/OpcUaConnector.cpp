@@ -72,6 +72,25 @@ namespace
     }
 
 
+    OpcUaAuthentication parseAuthentication(const std::string& authentication)
+    {
+        if (authentication.empty() || authentication == "Auto") {
+            return OpcUaAuthentication::Auto;
+        }
+
+        if (authentication == "Anonymous") {
+            return OpcUaAuthentication::Anonymous;
+        }
+
+        if (authentication == "Username") {
+            return OpcUaAuthentication::Username;
+        }
+
+        throw std::runtime_error("Unsupported OPC UA authentication method: " + authentication);
+
+    }
+
+
     const char* toSecurityPolicyUri(OpcUaSecurityPolicy policy)
     {
         switch (policy){
@@ -258,14 +277,44 @@ bool OpcUaConnector::connectSource(Source& source)
 
         rawConfig->clientDescription.applicationUri = UA_STRING_ALLOC("urn:industrial-edge-gateway:opcua-probe");
 
-        if(!source.config.username.empty()){
+        const auto authentication = parseAuthentication(source.config.authentication);
+
+        bool useUsernameAuthentication = false;
+
+        switch (authentication){
+
+            case OpcUaAuthentication::Auto:
+
+               useUsernameAuthentication = !source.config.username.empty();
+               break;
+
+            case OpcUaAuthentication::Anonymous:
+
+               useUsernameAuthentication = false;
+               break;
+
+            case OpcUaAuthentication::Username:
+
+               if (source.config.username.empty()){
+                throw std::runtime_error("Username authentication requires a non-empty username");
+               }
+
+               useUsernameAuthentication = true;
+               break;
+
+            default:
+
+               throw std::runtime_error("Invalid OPC UA authentication method");
+
+        }
+
+        if (useUsernameAuthentication){
+
             clientConfig.setUserIdentityToken(opcua::UserNameIdentityToken{
                 source.config.username,
                 source.config.password
             });
         }
-
-        //clientConfig.setUserIdentityToken(opcua::UserNameIdentityToken{source.config.username, source.config.password});
 
         source.client = std::make_unique<opcua::Client>(std::move(clientConfig));
         source.client->connect(source.config.endpoint);
