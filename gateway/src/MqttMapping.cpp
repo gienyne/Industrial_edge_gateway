@@ -1,43 +1,44 @@
 #include "MqttMapping.h"
 #include <cstdint>
 #include <stdexcept>
+#include <optional>
 
 
 using json = nlohmann::json;
 
 namespace
 {
-    template <typename T>
-    T readOrDefault(const json& node, const json::json_pointer& field)
+    std::optional<Metric> buildMetric(const json& node, const MqttMetricRule& rule, unsigned long long timestamp)
     {
-        return node.contains(field) ? node.at(field).get<T>() : T{};
-    }
 
-    Metric buildMetric(const json& node, const MqttMetricRule& rule, unsigned long long timestamp)
-    {
+        // Do not create a metric if the mapped JSON field is missing.
+        if (!node.contains(rule.field)) {
+            return std::nullopt;
+        }
+
         Metric metric{rule.metricName, rule.dataType, false, rule.unit, timestamp};
 
-        switch (rule.dataType)
-        {
+        switch (rule.dataType){
             case MetricDataType::Boolean:
-            metric.value = readOrDefault<bool>(node, rule.field);
-            break;
+               metric.value = node.at(rule.field).get<bool>();
+               break;
 
             case MetricDataType::Integer:
-            metric.value = readOrDefault<int>(node, rule.field);
-            break;
+               metric.value = node.at(rule.field).get<int>();
+               break;
 
             case MetricDataType::UInt32:
-            metric.value = readOrDefault<std::uint32_t>(node, rule.field);
-            break;
+               metric.value = node.at(rule.field).get<std::uint32_t>();
+               break;
 
             case MetricDataType::Double:
-            metric.value = readOrDefault<double>(node, rule.field);
-            break;
+               metric.value = node.at(rule.field).get<double>();
+               break;
 
             case MetricDataType::String:
-            metric.value = readOrDefault<std::string>(node, rule.field);
-            break;
+               metric.value = node.at(rule.field).get<std::string>();
+               break;
+
         }
 
         return metric;
@@ -74,7 +75,10 @@ std::vector<Metric> applyMapping(const json& doc, const std::vector<MqttMetricRu
     for (const auto& rule : rules){
 
         if (rule.arrayPath.empty()){
-            metrics.push_back(buildMetric(doc, rule, timestamp));
+
+            if(auto metric = buildMetric(doc, rule, timestamp)){
+                metrics.push_back(*metric);
+            }
         }
         else{
             if (!doc.contains(rule.arrayPath)){
@@ -88,8 +92,12 @@ std::vector<Metric> applyMapping(const json& doc, const std::vector<MqttMetricRu
             }
 
             for (const auto& element : array){
+
                 if (matches(element, rule.match)){
-                    metrics.push_back(buildMetric(element, rule, timestamp));
+
+                    if (auto metric = buildMetric(element, rule, timestamp)){
+                        metrics.push_back(*metric);
+                    }
                 }
             }
         }

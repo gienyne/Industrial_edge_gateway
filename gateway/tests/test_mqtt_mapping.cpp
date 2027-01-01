@@ -239,6 +239,41 @@ namespace
 
         check(metrics.empty(), "Unknown sensor type produces no metric");
     }
+
+    void testMissingMappedField()
+    {
+        nlohmann::json payload = {
+            {"readings", nlohmann::json::array({{
+                {"type", "DHT11"},
+                {"temperature", 24.5}
+                // humidity is intentionally missing
+
+            }})}};
+
+        std::vector<MqttMetricRule> rules = {
+            createRule("/readings", "type", "DHT11", "/temperature", "temperature", MetricDataType::Double, "C"),
+
+            createRule("/readings", "type", "DHT11", "/humidity", "humidity", MetricDataType::Double, "%")
+        };
+
+        const auto metrics = applyMapping(payload, rules, 12345);
+
+        const auto* temperature = findMetric(metrics, "temperature");
+        const auto* humidity = findMetric(metrics, "humidity");
+
+        check(metrics.size() == 1, "Missing mapped field does not create a default-valued metric");
+
+        check(temperature != nullptr,
+              "Available temperature metric is still created");
+
+        check(humidity == nullptr,"Missing humidity metric is omitted");
+
+        if (temperature)
+        {
+            check(std::get<double>(temperature->value) == 24.5,
+                  "Temperature value remains correct");
+        }
+    }
 }
 
 int main()
@@ -248,6 +283,7 @@ int main()
     testRootLevelMapping();
     testNonArrayReadings();
     testUnknownSensor();
+    testMissingMappedField();
 
     std::cout << "\nTest results: "<< testsPassed << " passed, " << testsFailed << " failed.\n";
 
